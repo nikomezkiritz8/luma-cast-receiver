@@ -12,12 +12,19 @@ const currentTimeElement = document.getElementById("current-time");
 const durationElement = document.getElementById("duration");
 const clockElement = document.getElementById("clock");
 
+const codecElement = document.getElementById("codec");
+const bitDepthElement = document.getElementById("bit-depth");
+const sampleRateElement = document.getElementById("sample-rate");
+const qualityBadgeElement = document.getElementById("quality-badge");
+
 function formatTime(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) {
+    const value = Number(seconds);
+
+    if (!Number.isFinite(value) || value < 0) {
         return "0:00";
     }
 
-    const total = Math.floor(seconds);
+    const total = Math.floor(value);
     const minutes = Math.floor(total / 60);
     const remainingSeconds = total % 60;
 
@@ -26,67 +33,107 @@ function formatTime(seconds) {
         .padStart(2, "0")}`;
 }
 
-function getArtwork(metadata) {
+function firstNonEmpty(...values) {
+    return values.find(value => {
+        return typeof value === "string" && value.trim().length > 0;
+    });
+}
+
+function getArtworkUrl(metadata) {
     const images = metadata?.images;
 
     if (!Array.isArray(images) || images.length === 0) {
         return null;
     }
 
-    return images[0]?.url ?? null;
+    const firstImage = images[0];
+
+    if (typeof firstImage === "string") {
+        return firstImage;
+    }
+
+    return firstImage?.url ?? null;
 }
 
 function updateMetadata(mediaInformation) {
-    const metadata = mediaInformation?.metadata ?? {};
+    if (!mediaInformation) {
+        return;
+    }
 
-    titleElement.textContent =
-        metadata.title ||
-        "Título desconocido";
+    const metadata = mediaInformation.metadata ?? {};
+    const customData = mediaInformation.customData ?? {};
 
-    artistElement.textContent =
-        metadata.artist ||
-        metadata.albumArtist ||
-        "Artista desconocido";
+    const title = firstNonEmpty(
+        metadata.title,
+        metadata.displayTitle,
+        customData.title,
+        "LUMA"
+    );
 
-    albumElement.textContent =
-        metadata.albumName ||
-        "";
+    const artist = firstNonEmpty(
+        metadata.artist,
+        metadata.albumArtist,
+        customData.artist,
+        "Tu música"
+    );
 
-    const artworkUrl = getArtwork(metadata);
+    const album = firstNonEmpty(
+        metadata.albumName,
+        metadata.albumTitle,
+        customData.album,
+        ""
+    );
+
+    titleElement.textContent = title;
+    artistElement.textContent = artist;
+    albumElement.textContent = album;
+
+    const artworkUrl = getArtworkUrl(metadata);
 
     if (artworkUrl) {
         artworkElement.src = artworkUrl;
+        artworkElement.style.display = "block";
 
         backgroundElement.style.backgroundImage =
             `url("${artworkUrl}")`;
     } else {
         artworkElement.removeAttribute("src");
+        artworkElement.style.display = "none";
         backgroundElement.style.backgroundImage = "none";
     }
 
-    const customData = mediaInformation?.customData ?? {};
+    codecElement.textContent =
+        customData.codec ??
+        customData.suffix?.toUpperCase() ??
+        "AUDIO";
 
-    document.getElementById("codec").textContent =
-        customData.codec || "AUDIO";
-
-    document.getElementById("bit-depth").textContent =
+    bitDepthElement.textContent =
         customData.bitDepth
             ? `${customData.bitDepth}-bit`
             : "LUMA";
 
-    document.getElementById("sample-rate").textContent =
+    sampleRateElement.textContent =
         customData.sampleRate
             ? `${Math.round(customData.sampleRate / 1000)} kHz`
-            : "HI-RES";
+            : "MUSIC";
 
-    document.getElementById("quality-badge").textContent =
-        customData.quality || "LUMA";
+    qualityBadgeElement.textContent =
+        customData.quality ??
+        "LUMA";
+}
+
+function updateFromPlayerManager() {
+    const mediaInformation =
+        playerManager.getMediaInformation();
+
+    updateMetadata(mediaInformation);
 }
 
 playerManager.addEventListener(
-    cast.framework.events.EventType.MEDIA_STATUS,
+    cast.framework.events.EventType.PLAYER_LOADING,
     event => {
-        updateMetadata(event.mediaStatus?.media);
+        updateMetadata(event.media);
+        statusElement.textContent = "CARGANDO";
     }
 );
 
@@ -94,14 +141,37 @@ playerManager.addEventListener(
     cast.framework.events.EventType.PLAYER_LOAD_COMPLETE,
     event => {
         updateMetadata(event.media);
+        updateFromPlayerManager();
 
+        statusElement.textContent = "REPRODUCIENDO";
         document.body.classList.add("playing");
+    }
+);
+
+playerManager.addEventListener(
+    cast.framework.events.EventType.MEDIA_INFORMATION_CHANGED,
+    event => {
+        updateMetadata(event.media);
+        updateFromPlayerManager();
+    }
+);
+
+playerManager.addEventListener(
+    cast.framework.events.EventType.MEDIA_STATUS,
+    event => {
+        const media =
+            event.mediaStatus?.media ??
+            playerManager.getMediaInformation();
+
+        updateMetadata(media);
     }
 );
 
 playerManager.addEventListener(
     cast.framework.events.EventType.PLAYING,
     () => {
+        updateFromPlayerManager();
+
         statusElement.textContent = "REPRODUCIENDO";
         document.body.classList.add("playing");
     }
@@ -110,6 +180,8 @@ playerManager.addEventListener(
 playerManager.addEventListener(
     cast.framework.events.EventType.PAUSE,
     () => {
+        updateFromPlayerManager();
+
         statusElement.textContent = "EN PAUSA";
         document.body.classList.remove("playing");
     }
@@ -123,30 +195,44 @@ playerManager.addEventListener(
     }
 );
 
-setInterval(() => {
-    const playerState = playerManager.getPlayerState();
-    const currentTime = playerManager.getCurrentTimeSec() || 0;
-    const duration = playerManager.getDurationSec() || 0;
+playerManager.addEventListener(
+    cast.framework.events.EventType.ERROR,
+    event => {
+        console.error("Error de reproducción Cast:", event);
 
-    currentTimeElement.textContent = formatTime(currentTime);
-    durationElement.textContent = formatTime(duration);
+        statusElement.textContent = "ERROR DE REPRODUCCIÓN";
+    }
+);
+
+setInterval(() => {
+    const currentTime =
+        Number(playerManager.getCurrentTimeSec()) || 0;
+
+    const duration =
+        Number(playerManager.getDurationSec()) || 0;
+
+    currentTimeElement.textContent =
+        formatTime(currentTime);
+
+    durationElement.textContent =
+        formatTime(duration);
 
     const percentage =
         duration > 0
-            ? Math.min(100, (currentTime / duration) * 100)
+            ? Math.min(
+                100,
+                Math.max(
+                    0,
+                    currentTime / duration * 100
+                )
+            )
             : 0;
 
-    progressElement.style.width = `${percentage}%`;
-
-    if (
-        playerState ===
-        cast.framework.messages.PlayerState.PLAYING
-    ) {
-        statusElement.textContent = "REPRODUCIENDO";
-    }
+    progressElement.style.width =
+        `${percentage}%`;
 }, 500);
 
-setInterval(() => {
+function updateClock() {
     clockElement.textContent =
         new Intl.DateTimeFormat(
             "es-ES",
@@ -155,7 +241,10 @@ setInterval(() => {
                 minute: "2-digit"
             }
         ).format(new Date());
-}, 1000);
+}
+
+updateClock();
+setInterval(updateClock, 1000);
 
 context.start({
     disableIdleTimeout: false
