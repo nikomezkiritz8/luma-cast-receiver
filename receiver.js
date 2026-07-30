@@ -1,21 +1,22 @@
 const context = cast.framework.CastReceiverContext.getInstance();
 const playerManager = context.getPlayerManager();
 
-const artworkElement = document.getElementById("artwork");
-const backgroundElement = document.getElementById("background");
-const titleElement = document.getElementById("title");
-const artistElement = document.getElementById("artist");
-const albumElement = document.getElementById("album");
-const statusElement = document.getElementById("status");
-const progressElement = document.getElementById("progress-bar");
-const currentTimeElement = document.getElementById("current-time");
-const durationElement = document.getElementById("duration");
-const clockElement = document.getElementById("clock");
+const artwork = document.getElementById("artwork");
+const background = document.getElementById("background");
+const title = document.getElementById("title");
+const artist = document.getElementById("artist");
+const album = document.getElementById("album");
+const status = document.getElementById("status");
 
-const codecElement = document.getElementById("codec");
-const bitDepthElement = document.getElementById("bit-depth");
-const sampleRateElement = document.getElementById("sample-rate");
-const qualityBadgeElement = document.getElementById("quality-badge");
+const progressBar = document.getElementById("progress-bar");
+const currentTimeText = document.getElementById("current-time");
+const durationText = document.getElementById("duration");
+
+const codec = document.getElementById("codec");
+const bitDepth = document.getElementById("bit-depth");
+const sampleRate = document.getElementById("sample-rate");
+const qualityBadge = document.getElementById("quality-badge");
+const clock = document.getElementById("clock");
 
 function formatTime(seconds) {
     const value = Number(seconds);
@@ -26,17 +27,15 @@ function formatTime(seconds) {
 
     const total = Math.floor(value);
     const minutes = Math.floor(total / 60);
-    const remainingSeconds = total % 60;
+    const remaining = total % 60;
 
-    return `${minutes}:${remainingSeconds
-        .toString()
-        .padStart(2, "0")}`;
+    return `${minutes}:${remaining.toString().padStart(2, "0")}`;
 }
 
-function firstNonEmpty(...values) {
-    return values.find(value => {
-        return typeof value === "string" && value.trim().length > 0;
-    });
+function validText(...values) {
+    return values.find(value =>
+        typeof value === "string" && value.trim() !== ""
+    );
 }
 
 function getArtworkUrl(metadata) {
@@ -46,133 +45,150 @@ function getArtworkUrl(metadata) {
         return null;
     }
 
-    const firstImage = images[0];
+    const image = images[0];
 
-    if (typeof firstImage === "string") {
-        return firstImage;
+    if (typeof image === "string") {
+        return image;
     }
 
-    return firstImage?.url ?? null;
+    return image?.url ?? null;
 }
 
-function updateMetadata(mediaInformation) {
-    if (!mediaInformation) {
+function showMedia(media) {
+    if (!media) {
+        console.log("LUMA: no se recibió MediaInformation");
         return;
     }
 
-    const metadata = mediaInformation.metadata ?? {};
-    const customData = mediaInformation.customData ?? {};
+    console.log("LUMA MEDIA:", JSON.stringify(media));
 
-    const title = firstNonEmpty(
+    const metadata = media.metadata ?? {};
+    const customData = media.customData ?? {};
+
+    /*
+     * Media3 puede convertir los metadatos musicales usando distintos
+     * nombres según el tipo de metadato recibido por Cast.
+     */
+    title.textContent = validText(
         metadata.title,
+        metadata.songName,
         metadata.displayTitle,
         customData.title,
-        "LUMA"
+        "Título desconocido"
     );
 
-    const artist = firstNonEmpty(
+    artist.textContent = validText(
         metadata.artist,
+        metadata.artistName,
         metadata.albumArtist,
         customData.artist,
-        "Tu música"
+        "Artista desconocido"
     );
 
-    const album = firstNonEmpty(
+    album.textContent = validText(
         metadata.albumName,
         metadata.albumTitle,
         customData.album,
         ""
     );
 
-    titleElement.textContent = title;
-    artistElement.textContent = artist;
-    albumElement.textContent = album;
-
     const artworkUrl = getArtworkUrl(metadata);
 
     if (artworkUrl) {
-        artworkElement.src = artworkUrl;
-        artworkElement.style.display = "block";
+        artwork.src = artworkUrl;
+        artwork.style.display = "block";
 
-        backgroundElement.style.backgroundImage =
+        background.style.backgroundImage =
             `url("${artworkUrl}")`;
     } else {
-        artworkElement.removeAttribute("src");
-        artworkElement.style.display = "none";
-        backgroundElement.style.backgroundImage = "none";
+        artwork.removeAttribute("src");
+        artwork.style.display = "none";
+        background.style.backgroundImage = "none";
     }
 
-    codecElement.textContent =
-        customData.codec ??
-        customData.suffix?.toUpperCase() ??
-        "AUDIO";
+    /*
+     * Si todavía no mandas customData desde Android,
+     * no mostramos información inventada.
+     */
+    codec.textContent =
+        validText(
+            customData.codec,
+            customData.suffix?.toUpperCase(),
+            media.contentType?.includes("flac") ? "FLAC" : null,
+            "AUDIO"
+        );
 
-    bitDepthElement.textContent =
+    bitDepth.textContent =
         customData.bitDepth
             ? `${customData.bitDepth}-bit`
-            : "LUMA";
+            : "—";
 
-    sampleRateElement.textContent =
+    sampleRate.textContent =
         customData.sampleRate
             ? `${Math.round(customData.sampleRate / 1000)} kHz`
-            : "MUSIC";
+            : "—";
 
-    qualityBadgeElement.textContent =
-        customData.quality ??
-        "LUMA";
-}
+    qualityBadge.textContent =
+        validText(
+            customData.quality,
+            "LUMA"
+        );
 
-function updateFromPlayerManager() {
-    const mediaInformation =
-        playerManager.getMediaInformation();
-
-    updateMetadata(mediaInformation);
-}
-
-playerManager.addEventListener(
-    cast.framework.events.EventType.PLAYER_LOADING,
-    event => {
-        updateMetadata(event.media);
-        statusElement.textContent = "CARGANDO";
+    if (Number.isFinite(Number(media.duration))) {
+        durationText.textContent =
+            formatTime(Number(media.duration));
     }
-);
+}
 
-playerManager.addEventListener(
-    cast.framework.events.EventType.PLAYER_LOAD_COMPLETE,
-    event => {
-        updateMetadata(event.media);
-        updateFromPlayerManager();
+/*
+ * Este es el cambio principal.
+ *
+ * Captura directamente el LOAD enviado por CastPlayer antes de que
+ * el receptor empiece a reproducirlo.
+ */
+playerManager.setMessageInterceptor(
+    cast.framework.messages.MessageType.LOAD,
+    requestData => {
+        console.log(
+            "LUMA LOAD:",
+            JSON.stringify(requestData)
+        );
 
-        statusElement.textContent = "REPRODUCIENDO";
-        document.body.classList.add("playing");
+        showMedia(requestData.media);
+
+        return requestData;
     }
 );
 
 playerManager.addEventListener(
     cast.framework.events.EventType.MEDIA_INFORMATION_CHANGED,
-    event => {
-        updateMetadata(event.media);
-        updateFromPlayerManager();
+    () => {
+        showMedia(
+            playerManager.getMediaInformation()
+        );
     }
 );
 
 playerManager.addEventListener(
-    cast.framework.events.EventType.MEDIA_STATUS,
-    event => {
-        const media =
-            event.mediaStatus?.media ??
-            playerManager.getMediaInformation();
+    cast.framework.events.EventType.PLAYER_LOAD_COMPLETE,
+    () => {
+        showMedia(
+            playerManager.getMediaInformation()
+        );
 
-        updateMetadata(media);
+        status.textContent = "REPRODUCIENDO";
+        document.body.classList.add("playing");
     }
 );
 
 playerManager.addEventListener(
     cast.framework.events.EventType.PLAYING,
     () => {
-        updateFromPlayerManager();
+        showMedia(
+            playerManager.getMediaInformation()
+        );
 
-        statusElement.textContent = "REPRODUCIENDO";
+        status.textContent = "REPRODUCIENDO";
         document.body.classList.add("playing");
     }
 );
@@ -180,17 +196,7 @@ playerManager.addEventListener(
 playerManager.addEventListener(
     cast.framework.events.EventType.PAUSE,
     () => {
-        updateFromPlayerManager();
-
-        statusElement.textContent = "EN PAUSA";
-        document.body.classList.remove("playing");
-    }
-);
-
-playerManager.addEventListener(
-    cast.framework.events.EventType.STOPPED,
-    () => {
-        statusElement.textContent = "DETENIDO";
+        status.textContent = "EN PAUSA";
         document.body.classList.remove("playing");
     }
 );
@@ -198,42 +204,40 @@ playerManager.addEventListener(
 playerManager.addEventListener(
     cast.framework.events.EventType.ERROR,
     event => {
-        console.error("Error de reproducción Cast:", event);
-
-        statusElement.textContent = "ERROR DE REPRODUCCIÓN";
+        console.error("LUMA CAST ERROR:", event);
+        status.textContent = "ERROR";
     }
 );
 
 setInterval(() => {
-    const currentTime =
+    const current =
         Number(playerManager.getCurrentTimeSec()) || 0;
 
     const duration =
         Number(playerManager.getDurationSec()) || 0;
 
-    currentTimeElement.textContent =
-        formatTime(currentTime);
+    currentTimeText.textContent =
+        formatTime(current);
 
-    durationElement.textContent =
+    durationText.textContent =
         formatTime(duration);
 
     const percentage =
         duration > 0
             ? Math.min(
                 100,
-                Math.max(
-                    0,
-                    currentTime / duration * 100
-                )
+                Math.max(0, current / duration * 100)
             )
             : 0;
 
-    progressElement.style.width =
+    progressBar.style.width =
         `${percentage}%`;
 }, 500);
 
 function updateClock() {
-    clockElement.textContent =
+    if (!clock) return;
+
+    clock.textContent =
         new Intl.DateTimeFormat(
             "es-ES",
             {
@@ -246,6 +250,4 @@ function updateClock() {
 updateClock();
 setInterval(updateClock, 1000);
 
-context.start({
-    disableIdleTimeout: false
-});
+context.start();
