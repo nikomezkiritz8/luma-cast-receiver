@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>LUMA Cast</title>
+
+    <link rel="stylesheet" href="styles.css">
+
+    <script
+        src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js">
+    </script>
+</head>
+
+<body>
+    <div id="background"></div>
+    <div id="overlay"></div>
+
+    <main id="player-layout">
+        <header class="header">
+            <div class="brand">
+                <span class="brand-mark">L</span>
+
+                <div>
+                    <h1>LUMA</h1>
+                    <p>Hi-Res Music</p>
+                </div>
+            </div>
+
+            <div id="clock"></div>
+        </header>
+
+        <section class="content">
+            <div class="cover-shell">
+                <img
+                    id="artwork"
+                    src=""
+                    alt="Carátula del álbum"
+                >
+
+                <div id="quality-badge" class="quality-badge">
+                    HI-RES
+                </div>
+            </div>
+
+            <div class="metadata">
+                <p id="status" class="status">REPRODUCIENDO</p>
+
+                <h2 id="title">LUMA</h2>
+                <h3 id="artist">Tu música</h3>
+                <p id="album"></p>
+
+                <div class="progress">
+                    <div class="progress-track">
+                        <div id="progress-bar"></div>
+                    </div>
+
+                    <div class="time-row">
+                        <span id="current-time">0:00</span>
+                        <span id="duration">0:00</span>
+                    </div>
+                </div>
+
+                <div class="audio-info">
+                    <span id="codec">FLAC</span>
+                    <span id="bit-depth">24-bit</span>
+                    <span id="sample-rate">96 kHz</span>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <cast-media-player id="cast-player"></cast-media-player>
+
+    <script src="receiver.js"></script>
+</body>
+</html>
+
+
